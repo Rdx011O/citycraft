@@ -13,7 +13,7 @@ const NODE_SNAP_RADIUS = 1.25;
 const EDGE_PICK_RADIUS = 1.25;
 const MAX_PREVIEW_STEPS = 256;
 
-export type ActiveToolMode = 'none' | 'road' | 'bulldoze' | 'upgrade';
+export type ActiveToolMode = 'none' | 'road' | 'bulldoze' | 'upgrade' | 'terrain';
 export type RoadDrawMode = 'straight' | 'curve';
 
 export interface RoadPreviewState {
@@ -151,7 +151,7 @@ export class RoadTool {
   }
 
   public isActive(): boolean {
-    return this.toolMode !== 'none';
+    return this.toolMode !== 'none' && this.toolMode !== 'terrain';
   }
 
   public cancelStage(): void {

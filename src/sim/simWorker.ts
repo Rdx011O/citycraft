@@ -2,7 +2,7 @@ import { MAP_SIZE } from '../core/constants';
 import type { MainToWorkerMessage, SimSpeed, WorkerToMainMessage } from '../data/protocol';
 import { createWorldData } from '../data/world';
 import { RoadGraph } from './roadGraph';
-import { generateTerrain } from './terrainGen';
+import { applyTerraform, generateTerrain } from './terrainGen';
 
 const BASE_TICKS_PER_SEC = 5;
 
@@ -142,6 +142,12 @@ self.onmessage = (e: MessageEvent<MainToWorkerMessage>) => {
     case 'upgradeRoadEdge': {
       if (roadGraph.setEdgeType(msg.edgeId, msg.roadType)) {
         sendRoadGraphSnapshot();
+      }
+      break;
+    }
+    case 'terraform': {
+      if (applyTerraform(world, msg.tileX, msg.tileY, msg.brushSize, msg.mode, msg.meters)) {
+        sendWorldSnapshot();
       }
       break;
     }

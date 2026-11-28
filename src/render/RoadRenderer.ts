@@ -263,8 +263,8 @@ export class RoadRenderer {
         const p1x = ax + dx * t1;
         const p1y = ay + dy * t1;
 
-        const h0 = this.sampleTerrainHeight(p0x, p0y) + 0.065;
-        const h1 = this.sampleTerrainHeight(p1x, p1y) + 0.065;
+        const h0 = this.sampleTerrainHeight(p0x, p0y) + 0.08;
+        const h1 = this.sampleTerrainHeight(p1x, p1y) + 0.08;
 
         const v0 = t0 * len * 0.5;
         const v1 = t1 * len * 0.5;
@@ -279,12 +279,12 @@ export class RoadRenderer {
         const x1R = -HALF_MAP + (p1x + nx) * TILE_SIZE;
         const z1R = -HALF_MAP + (p1y + ny) * TILE_SIZE;
 
-        // Triangle 1
-        pos.push(x0L, h0, z0L, x1L, h1, z1L, x0R, h0, z0R);
-        uvs.push(0, v0, 0, v1, 1, v0);
-        // Triangle 2
-        pos.push(x0R, h0, z0R, x1L, h1, z1L, x1R, h1, z1R);
-        uvs.push(1, v0, 0, v1, 1, v1);
+        // Triangle 1 (CCW upward +Y normal)
+        pos.push(x0L, h0, z0L, x0R, h0, z0R, x1L, h1, z1L);
+        uvs.push(0, v0, 1, v0, 0, v1);
+        // Triangle 2 (CCW upward +Y normal)
+        pos.push(x0R, h0, z0R, x1R, h1, z1R, x1L, h1, z1L);
+        uvs.push(1, v0, 1, v1, 0, v1);
 
         for (let k = 0; k < 6; k++) {
           col.push(r, g, bl);

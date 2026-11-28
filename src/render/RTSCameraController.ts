@@ -4,7 +4,7 @@ import { MAP_SIZE, TILE_SIZE } from '../core/constants';
 const HALF_MAP = (MAP_SIZE * TILE_SIZE) * 0.5;
 
 const MIN_DISTANCE = 12;
-const MAX_DISTANCE = 150;
+const MAX_DISTANCE = 220;
 const MIN_PITCH = 0.28; // ~16 deg above horizon, prevents flipping
 const MAX_PITCH = 1.38; // ~79 deg, prevents gimbal flip overhead
 const DAMPING_RATE = 10;

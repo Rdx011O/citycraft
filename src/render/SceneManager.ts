@@ -3,6 +3,7 @@ import { MAP_SIZE, TILE_SIZE } from '../core/constants';
 import type { RoadType } from '../data/roadTypes';
 import type { WorldData } from '../data/world';
 import type { RoadGraphSnapshot } from '../sim/roadGraph';
+import type { TerraformMode } from '../sim/terrainGen';
 import { RoadRenderer } from './RoadRenderer';
 import {
   RoadTool,
@@ -36,6 +37,7 @@ export class SceneManager {
   private readonly onResizeBound: () => void;
   private readonly onFrameBound: (now: number) => void;
   private readonly onMouseDownBound: (e: MouseEvent) => void;
+  private readonly onMouseUpBound: (e: MouseEvent) => void;
   private readonly onKeyDownBound: (e: KeyboardEvent) => void;
 
   private rafId: number | null = null;
@@ -45,6 +47,15 @@ export class SceneManager {
   private currentFps = 0;
   private statsCallback: ((stats: RenderStats) => void) | null = null;
   private roadPreviewCallback: ((state: RoadPreviewState) => void) | null = null;
+  private terrainPreviewCallback: ((valid: boolean, elev: number, brushSize: number) => void) | null = null;
+  private terraformCallback: ((tileX: number, tileY: number, brushSize: number, mode: TerraformMode, meters: number) => void) | null = null;
+  private worldData: WorldData | null = null;
+  private terrainToolActive = false;
+  private terraformMode: TerraformMode = 'raise';
+  private terraformMeters = 1.0;
+  private isTerrainDragging = false;
+  private lastTerraformTileX = -1;
+  private lastTerraformTileY = -1;
   private readonly reusableStats: RenderStats = {
     fps: 0,
     drawCalls: 0,
@@ -70,10 +81,10 @@ export class SceneManager {
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0xcfe4f7);
-    this.scene.fog = new THREE.Fog(0xcfe4f7, 160, 360);
+    this.scene.fog = new THREE.Fog(0xcfe4f7, 220, 520);
 
     const aspect = container.clientWidth / Math.max(container.clientHeight, 1);
-    this.camera = new THREE.PerspectiveCamera(45, aspect, 0.5, 500);
+    this.camera = new THREE.PerspectiveCamera(45, aspect, 0.5, 700);
 
     this.setupLights();
     this.terrainRenderer = new TerrainRenderer(this.scene);
@@ -90,6 +101,13 @@ export class SceneManager {
     this.onResizeBound = () => this.handleResize(container);
     this.onFrameBound = (now: number) => this.loop(now);
     this.onMouseDownBound = (e: MouseEvent) => this.handleMouseDown(e);
+    this.onMouseUpBound = (e: MouseEvent) => {
+      if (e.button === 0) {
+        this.isTerrainDragging = false;
+        this.lastTerraformTileX = -1;
+        this.lastTerraformTileY = -1;
+      }
+    };
     this.onKeyDownBound = (e: KeyboardEvent) => {
       if (e.code === 'Escape' && this.roadTool.isActive()) {
         this.roadTool.cancelStage();
@@ -99,6 +117,7 @@ export class SceneManager {
 
     window.addEventListener('resize', this.onResizeBound);
     window.addEventListener('keydown', this.onKeyDownBound);
+    window.addEventListener('mouseup', this.onMouseUpBound);
     this.renderer.domElement.addEventListener('mousedown', this.onMouseDownBound);
   }
 
@@ -115,7 +134,7 @@ export class SceneManager {
 
     const halfExtent = (MAP_SIZE * TILE_SIZE) * 0.55;
     dirLight.shadow.camera.near = 10;
-    dirLight.shadow.camera.far = 260;
+    dirLight.shadow.camera.far = 360;
     dirLight.shadow.camera.left = -halfExtent;
     dirLight.shadow.camera.right = halfExtent;
     dirLight.shadow.camera.top = halfExtent;
@@ -126,6 +145,23 @@ export class SceneManager {
   }
 
   private handleMouseDown(e: MouseEvent): void {
+    if (this.terrainToolActive && e.button === 0) {
+      this.isTerrainDragging = true;
+      this.tilePicker.update();
+      if (this.tilePicker.state.valid) {
+        this.lastTerraformTileX = this.tilePicker.state.tileX;
+        this.lastTerraformTileY = this.tilePicker.state.tileY;
+        this.terraformCallback?.(
+          this.tilePicker.state.tileX,
+          this.tilePicker.state.tileY,
+          this.tilePicker.state.brushSize,
+          this.terraformMode,
+          this.terraformMeters,
+        );
+      }
+      return;
+    }
+
     if (!this.roadTool.isActive()) return;
     if (e.button === 2) {
       this.roadTool.cancelStage();
@@ -152,6 +188,7 @@ export class SceneManager {
   }
 
   public applyWorldSnapshot(world: WorldData): void {
+    this.worldData = world;
     this.terrainRenderer.rebuildFromWorld(world);
     this.roadRenderer.setWorld(world);
     this.tilePicker.setWorld(world);
@@ -164,8 +201,28 @@ export class SceneManager {
   }
 
   public setToolMode(mode: ActiveToolMode): void {
+    this.terrainToolActive = mode === 'terrain';
+    this.isTerrainDragging = false;
     this.roadTool.setToolMode(mode);
     this.roadPreviewCallback?.(this.roadTool.state);
+  }
+
+  public setTerraformMode(mode: TerraformMode): void {
+    this.terraformMode = mode;
+  }
+
+  public setTerraformMeters(meters: number): void {
+    this.terraformMeters = meters;
+  }
+
+  public setTerraformCallback(
+    cb: (tileX: number, tileY: number, brushSize: number, mode: TerraformMode, meters: number) => void,
+  ): void {
+    this.terraformCallback = cb;
+  }
+
+  public setTerrainPreviewCallback(cb: (valid: boolean, elev: number, brushSize: number) => void): void {
+    this.terrainPreviewCallback = cb;
   }
 
   public setDrawMode(mode: RoadDrawMode): void {
@@ -216,7 +273,30 @@ export class SceneManager {
     this.cameraController.update(dt);
     this.tilePicker.update();
 
-    if (this.roadTool.isActive()) {
+    if (this.terrainToolActive) {
+      const pick = this.tilePicker.state;
+      let elev = 0;
+      if (pick.valid && this.worldData) {
+        elev = this.worldData.terrainHeight[pick.tileY * this.worldData.width + pick.tileX]!;
+      }
+      this.terrainPreviewCallback?.(pick.valid, elev, pick.brushSize);
+
+      if (
+        this.isTerrainDragging &&
+        pick.valid &&
+        (pick.tileX !== this.lastTerraformTileX || pick.tileY !== this.lastTerraformTileY)
+      ) {
+        this.lastTerraformTileX = pick.tileX;
+        this.lastTerraformTileY = pick.tileY;
+        this.terraformCallback?.(
+          pick.tileX,
+          pick.tileY,
+          pick.brushSize,
+          this.terraformMode,
+          this.terraformMeters,
+        );
+      }
+    } else if (this.roadTool.isActive()) {
       this.roadTool.updateCursor(
         this.tilePicker.state.valid,
         this.tilePicker.hitPoint.x,
@@ -262,6 +342,7 @@ export class SceneManager {
     }
     window.removeEventListener('resize', this.onResizeBound);
     window.removeEventListener('keydown', this.onKeyDownBound);
+    window.removeEventListener('mouseup', this.onMouseUpBound);
     this.renderer.domElement.removeEventListener('mousedown', this.onMouseDownBound);
     this.roadTool.dispose();
     this.roadRenderer.dispose();

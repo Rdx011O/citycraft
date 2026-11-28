@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { CHUNK_SIZE, MAP_SIZE, TILE_SIZE } from '../core/constants';
 import { TileFlag, TileType, type WorldData } from '../data/world';
 
-const CHUNKS_PER_AXIS = MAP_SIZE / CHUNK_SIZE; // 8 for 128x128
+const CHUNKS_PER_AXIS = MAP_SIZE / CHUNK_SIZE; // 16 for 256x256
 const HALF_MAP = (MAP_SIZE * TILE_SIZE) * 0.5;
-const MAX_TREES = 4096;
+const MAX_TREES = 8192;
 
 interface TerrainChunk {
   cx: number;

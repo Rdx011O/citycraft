@@ -1,22 +1,31 @@
 import { RoadType } from '../data/roadTypes';
 import type { ActiveToolMode, RoadDrawMode, RoadPreviewState } from '../render/RoadTool';
+import type { TerraformMode } from '../sim/terrainGen';
 
 export interface ToolbarCallbacks {
   onToolModeChange?: (mode: ActiveToolMode) => void;
   onDrawModeChange?: (mode: RoadDrawMode) => void;
   onRoadTypeChange?: (type: RoadType) => void;
+  onTerraformModeChange?: (mode: TerraformMode) => void;
+  onTerraformMetersChange?: (meters: number) => void;
 }
 
 export class Toolbar {
   private readonly root: HTMLDivElement;
-  private readonly subBar: HTMLDivElement;
+  private readonly roadSubBar: HTMLDivElement;
+  private readonly terrainSubBar: HTMLDivElement;
   private readonly previewPill: HTMLDivElement;
+  private readonly metersLabel: HTMLSpanElement;
+  private readonly metersInput: HTMLInputElement;
 
   private readonly toolButtons = new Map<ActiveToolMode, HTMLButtonElement>();
   private readonly drawModeButtons = new Map<RoadDrawMode, HTMLButtonElement>();
   private readonly roadTypeButtons = new Map<RoadType, HTMLButtonElement>();
+  private readonly terraformButtons = new Map<TerraformMode, HTMLButtonElement>();
 
   private activeTool: ActiveToolMode = 'none';
+  private terraformMode: TerraformMode = 'raise';
+  private terraformMeters = 1.0;
 
   constructor(
     parent: HTMLElement = document.body,
@@ -29,8 +38,8 @@ export class Toolbar {
     this.previewPill.className = 'road-preview-pill hidden';
 
     // Sub-bar for Road tool options (Straight/Curve + Street/Avenue/Highway)
-    this.subBar = document.createElement('div');
-    this.subBar.className = 'toolbar-subbar hidden';
+    this.roadSubBar = document.createElement('div');
+    this.roadSubBar.className = 'toolbar-subbar hidden';
 
     const drawModes: Array<{ id: RoadDrawMode; label: string }> = [
       { id: 'straight', label: 'Straight' },
@@ -46,12 +55,12 @@ export class Toolbar {
         callbacks.onDrawModeChange?.(dm.id);
       });
       this.drawModeButtons.set(dm.id, btn);
-      this.subBar.appendChild(btn);
+      this.roadSubBar.appendChild(btn);
     }
 
     const sep = document.createElement('span');
     sep.className = 'sub-sep';
-    this.subBar.appendChild(sep);
+    this.roadSubBar.appendChild(sep);
 
     const roadTypes: Array<{ id: RoadType; label: string }> = [
       { id: RoadType.Street, label: 'Street' },
@@ -68,10 +77,59 @@ export class Toolbar {
         callbacks.onRoadTypeChange?.(rt.id);
       });
       this.roadTypeButtons.set(rt.id, btn);
-      this.subBar.appendChild(btn);
+      this.roadSubBar.appendChild(btn);
     }
 
-    // Main bar: Road | Upgrade | Bulldoze
+    // Sub-bar for Terrain brush (Raise / Dig / Flatten + Meters input)
+    this.terrainSubBar = document.createElement('div');
+    this.terrainSubBar.className = 'toolbar-subbar hidden';
+
+    const terraformModes: Array<{ id: TerraformMode; label: string }> = [
+      { id: 'raise', label: 'Raise' },
+      { id: 'dig', label: 'Dig' },
+      { id: 'flatten', label: 'Flatten' },
+    ];
+    for (const tm of terraformModes) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = tm.id === 'raise' ? 'sub-btn active' : 'sub-btn';
+      btn.textContent = tm.label;
+      btn.addEventListener('click', () => {
+        this.terraformMode = tm.id;
+        for (const [k, b] of this.terraformButtons) b.classList.toggle('active', k === tm.id);
+        this.metersLabel.textContent = tm.id === 'flatten' ? 'Level (m):' : 'Step (m):';
+        callbacks.onTerraformModeChange?.(tm.id);
+      });
+      this.terraformButtons.set(tm.id, btn);
+      this.terrainSubBar.appendChild(btn);
+    }
+
+    const sep2 = document.createElement('span');
+    sep2.className = 'sub-sep';
+    this.terrainSubBar.appendChild(sep2);
+
+    this.metersLabel = document.createElement('span');
+    this.metersLabel.className = 'sub-label';
+    this.metersLabel.textContent = 'Step (m):';
+    this.terrainSubBar.appendChild(this.metersLabel);
+
+    this.metersInput = document.createElement('input');
+    this.metersInput.type = 'number';
+    this.metersInput.className = 'meters-input';
+    this.metersInput.step = '0.5';
+    this.metersInput.min = '-8';
+    this.metersInput.max = '25';
+    this.metersInput.value = '1';
+    this.metersInput.addEventListener('input', () => {
+      const val = Number.parseFloat(this.metersInput.value);
+      if (Number.isFinite(val)) {
+        this.terraformMeters = val;
+        callbacks.onTerraformMetersChange?.(val);
+      }
+    });
+    this.terrainSubBar.appendChild(this.metersInput);
+
+    // Main bar: Road | Upgrade | Bulldoze | Terrain
     const bar = document.createElement('div');
     bar.className = 'toolbar-bar';
 
@@ -79,6 +137,7 @@ export class Toolbar {
       { id: 'road', label: 'Road' },
       { id: 'upgrade', label: 'Upgrade' },
       { id: 'bulldoze', label: 'Bulldoze' },
+      { id: 'terrain', label: 'Terrain' },
     ];
     for (const t of tools) {
       const btn = document.createElement('button');
@@ -95,7 +154,8 @@ export class Toolbar {
     }
 
     this.root.appendChild(this.previewPill);
-    this.root.appendChild(this.subBar);
+    this.root.appendChild(this.roadSubBar);
+    this.root.appendChild(this.terrainSubBar);
     this.root.appendChild(bar);
     parent.appendChild(this.root);
   }
@@ -105,11 +165,25 @@ export class Toolbar {
     for (const [k, btn] of this.toolButtons) {
       btn.classList.toggle('active', k === mode);
     }
-    this.subBar.classList.toggle('hidden', mode !== 'road');
+    this.roadSubBar.classList.toggle('hidden', mode !== 'road');
+    this.terrainSubBar.classList.toggle('hidden', mode !== 'terrain');
     this.previewPill.classList.toggle('hidden', mode === 'none');
   }
 
+  public updateTerrainPreview(tileValid: boolean, elevation: number, brushSize: number): void {
+    if (this.activeTool !== 'terrain') return;
+    this.previewPill.classList.remove('hidden', 'invalid');
+    const actionText = this.terraformMode === 'raise'
+      ? `Raise +${Math.abs(this.terraformMeters).toFixed(1)}m`
+      : this.terraformMode === 'dig'
+        ? `Dig -${Math.abs(this.terraformMeters).toFixed(1)}m`
+        : `Flatten to ${this.terraformMeters.toFixed(1)}m`;
+    const elevText = tileValid ? `Tile elev: ${elevation.toFixed(1)}m` : 'Hover terrain';
+    this.previewPill.textContent = `${actionText} | ${elevText} | Brush ${brushSize}x${brushSize}`;
+  }
+
   public updatePreview(state: RoadPreviewState): void {
+    if (state.toolMode === 'terrain') return;
     if (state.toolMode === 'none') {
       this.previewPill.classList.add('hidden');
       return;

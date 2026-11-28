@@ -40,6 +40,20 @@ const toolbar = new Toolbar(document.body, {
   onRoadTypeChange: (type) => {
     sceneManager.setRoadType(type);
   },
+  onTerraformModeChange: (mode) => {
+    sceneManager.setTerraformMode(mode);
+  },
+  onTerraformMetersChange: (meters) => {
+    sceneManager.setTerraformMeters(meters);
+  },
+});
+
+sceneManager.setTerraformCallback((tileX, tileY, brushSize, mode, meters) => {
+  sendToWorker({ type: 'terraform', tileX, tileY, brushSize, mode, meters });
+});
+
+sceneManager.setTerrainPreviewCallback((valid, elev, brushSize) => {
+  toolbar.updateTerrainPreview(valid, elev, brushSize);
 });
 
 sceneManager.setRoadToolCallbacks({

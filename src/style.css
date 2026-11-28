@@ -193,3 +193,20 @@ canvas {
   background: rgba(241, 245, 249, 0.2);
   margin: 0 2px;
 }
+
+.sub-label {
+  color: #cbd5e1;
+  font-size: 11px;
+}
+
+.meters-input {
+  width: 54px;
+  height: 24px;
+  padding: 0 5px;
+  border: 1px solid rgba(241, 245, 249, 0.25);
+  border-radius: 4px;
+  background: rgba(15, 23, 42, 0.75);
+  color: #f1f5f9;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+}
