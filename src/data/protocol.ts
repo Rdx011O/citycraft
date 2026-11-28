@@ -1,9 +1,15 @@
+import type { RoadGraphSnapshot } from '../sim/roadGraph';
+
 export type SimSpeed = 0 | 1 | 2 | 3;
 
 export type MainToWorkerMessage =
   | { type: 'init'; seed: number }
   | { type: 'setSpeed'; speed: SimSpeed }
-  | { type: 'regenerate'; seed: number };
+  | { type: 'regenerate'; seed: number }
+  | { type: 'buildRoad'; x1: number; y1: number; x2: number; y2: number; roadType: number }
+  | { type: 'buildRoadChain'; points: Array<{ x: number; y: number }>; roadType: number }
+  | { type: 'removeRoadEdge'; edgeId: number }
+  | { type: 'upgradeRoadEdge'; edgeId: number; roadType: number };
 
 export interface WorldSnapshotPayload {
   width: number;
@@ -21,4 +27,5 @@ export interface WorldSnapshotPayload {
 
 export type WorkerToMainMessage =
   | { type: 'worldSnapshot'; payload: WorldSnapshotPayload }
-  | { type: 'tickSnapshot'; tick: number; speed: SimSpeed };
+  | { type: 'tickSnapshot'; tick: number; speed: SimSpeed }
+  | { type: 'roadGraphSnapshot'; payload: RoadGraphSnapshot };

@@ -1,11 +1,13 @@
 import { MAP_SIZE } from '../core/constants';
 import type { MainToWorkerMessage, SimSpeed, WorkerToMainMessage } from '../data/protocol';
 import { createWorldData } from '../data/world';
+import { RoadGraph } from './roadGraph';
 import { generateTerrain } from './terrainGen';
 
 const BASE_TICKS_PER_SEC = 5;
 
 const world = createWorldData(MAP_SIZE, MAP_SIZE, 1337);
+const roadGraph = new RoadGraph();
 let tick = 0;
 let speed: SimSpeed = 1;
 let timerId: ReturnType<typeof setInterval> | null = null;
@@ -52,6 +54,23 @@ function sendWorldSnapshot(): void {
   );
 }
 
+function sendRoadGraphSnapshot(): void {
+  const snap = roadGraph.toSnapshot();
+  post(
+    { type: 'roadGraphSnapshot', payload: snap },
+    [
+      snap.nodeX.buffer,
+      snap.nodeY.buffer,
+      snap.nodeActive.buffer,
+      snap.edgeA.buffer,
+      snap.edgeB.buffer,
+      snap.edgeType.buffer,
+      snap.edgeLength.buffer,
+      snap.edgeActive.buffer,
+    ],
+  );
+}
+
 function stepSimulation(): void {
   tick += 1;
   post({ type: 'tickSnapshot', tick, speed });
@@ -73,21 +92,57 @@ self.onmessage = (e: MessageEvent<MainToWorkerMessage>) => {
   switch (msg.type) {
     case 'init': {
       tick = 0;
+      roadGraph.clear();
       generateTerrain(world, msg.seed);
       sendWorldSnapshot();
+      sendRoadGraphSnapshot();
       rescheduleTimer();
       break;
     }
     case 'regenerate': {
       tick = 0;
+      roadGraph.clear();
       generateTerrain(world, msg.seed);
       sendWorldSnapshot();
+      sendRoadGraphSnapshot();
       break;
     }
     case 'setSpeed': {
       speed = msg.speed;
       rescheduleTimer();
       post({ type: 'tickSnapshot', tick, speed });
+      break;
+    }
+    case 'buildRoad': {
+      const created = roadGraph.addRoadSegment(msg.x1, msg.y1, msg.x2, msg.y2, msg.roadType);
+      if (created.length > 0) {
+        sendRoadGraphSnapshot();
+      }
+      break;
+    }
+    case 'buildRoadChain': {
+      let anyCreated = false;
+      for (let i = 0; i < msg.points.length - 1; i++) {
+        const a = msg.points[i]!;
+        const b = msg.points[i + 1]!;
+        const created = roadGraph.addRoadSegment(a.x, a.y, b.x, b.y, msg.roadType);
+        if (created.length > 0) anyCreated = true;
+      }
+      if (anyCreated) {
+        sendRoadGraphSnapshot();
+      }
+      break;
+    }
+    case 'removeRoadEdge': {
+      if (roadGraph.removeEdge(msg.edgeId)) {
+        sendRoadGraphSnapshot();
+      }
+      break;
+    }
+    case 'upgradeRoadEdge': {
+      if (roadGraph.setEdgeType(msg.edgeId, msg.roadType)) {
+        sendRoadGraphSnapshot();
+      }
       break;
     }
   }

@@ -2,6 +2,7 @@ import type { MainToWorkerMessage, WorkerToMainMessage } from './data/protocol';
 import type { WorldData } from './data/world';
 import { SceneManager } from './render/SceneManager';
 import { StatsOverlay } from './ui/StatsOverlay';
+import { Toolbar } from './ui/Toolbar';
 
 const app = document.getElementById('app');
 if (!app) {
@@ -29,6 +30,34 @@ const statsOverlay = new StatsOverlay(document.body, {
   },
 });
 
+const toolbar = new Toolbar(document.body, {
+  onToolModeChange: (mode) => {
+    sceneManager.setToolMode(mode);
+  },
+  onDrawModeChange: (mode) => {
+    sceneManager.setDrawMode(mode);
+  },
+  onRoadTypeChange: (type) => {
+    sceneManager.setRoadType(type);
+  },
+});
+
+sceneManager.setRoadToolCallbacks({
+  onBuildRoadChain: (points, roadType) => {
+    sendToWorker({ type: 'buildRoadChain', points, roadType });
+  },
+  onRemoveEdge: (edgeId) => {
+    sendToWorker({ type: 'removeRoadEdge', edgeId });
+  },
+  onUpgradeEdge: (edgeId, roadType) => {
+    sendToWorker({ type: 'upgradeRoadEdge', edgeId, roadType });
+  },
+});
+
+sceneManager.setRoadPreviewCallback((preview) => {
+  toolbar.updatePreview(preview);
+});
+
 simWorker.onmessage = (e: MessageEvent<WorkerToMainMessage>) => {
   const msg = e.data;
   if (msg.type === 'worldSnapshot') {
@@ -51,6 +80,9 @@ simWorker.onmessage = (e: MessageEvent<WorkerToMainMessage>) => {
   } else if (msg.type === 'tickSnapshot') {
     statsOverlay.setTick(msg.tick);
     statsOverlay.setSpeed(msg.speed);
+  } else if (msg.type === 'roadGraphSnapshot') {
+    sceneManager.applyRoadGraphSnapshot(msg.payload);
+    statsOverlay.setRoadCounts(msg.payload.nodeCount, msg.payload.edgeCount);
   }
 };
 

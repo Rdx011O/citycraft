@@ -1,6 +1,15 @@
 import * as THREE from 'three';
 import { MAP_SIZE, TILE_SIZE } from '../core/constants';
+import type { RoadType } from '../data/roadTypes';
 import type { WorldData } from '../data/world';
+import type { RoadGraphSnapshot } from '../sim/roadGraph';
+import { RoadRenderer } from './RoadRenderer';
+import {
+  RoadTool,
+  type ActiveToolMode,
+  type RoadDrawMode,
+  type RoadPreviewState,
+} from './RoadTool';
 import { RTSCameraController } from './RTSCameraController';
 import { TerrainRenderer } from './TerrainRenderer';
 import { TilePicker } from './TilePicker';
@@ -21,9 +30,13 @@ export class SceneManager {
   private readonly camera: THREE.PerspectiveCamera;
   private readonly cameraController: RTSCameraController;
   private readonly terrainRenderer: TerrainRenderer;
+  private readonly roadRenderer: RoadRenderer;
   private readonly tilePicker: TilePicker;
+  private readonly roadTool: RoadTool;
   private readonly onResizeBound: () => void;
   private readonly onFrameBound: (now: number) => void;
+  private readonly onMouseDownBound: (e: MouseEvent) => void;
+  private readonly onKeyDownBound: (e: KeyboardEvent) => void;
 
   private rafId: number | null = null;
   private lastFrameTime = 0;
@@ -31,6 +44,7 @@ export class SceneManager {
   private frameCount = 0;
   private currentFps = 0;
   private statsCallback: ((stats: RenderStats) => void) | null = null;
+  private roadPreviewCallback: ((state: RoadPreviewState) => void) | null = null;
   private readonly reusableStats: RenderStats = {
     fps: 0,
     drawCalls: 0,
@@ -63,6 +77,7 @@ export class SceneManager {
 
     this.setupLights();
     this.terrainRenderer = new TerrainRenderer(this.scene);
+    this.roadRenderer = new RoadRenderer(this.scene);
     this.cameraController = new RTSCameraController(this.camera, this.renderer.domElement);
     this.tilePicker = new TilePicker(
       this.camera,
@@ -70,10 +85,21 @@ export class SceneManager {
       this.scene,
       this.terrainRenderer.terrainGroup,
     );
+    this.roadTool = new RoadTool(this.scene);
 
     this.onResizeBound = () => this.handleResize(container);
     this.onFrameBound = (now: number) => this.loop(now);
+    this.onMouseDownBound = (e: MouseEvent) => this.handleMouseDown(e);
+    this.onKeyDownBound = (e: KeyboardEvent) => {
+      if (e.code === 'Escape' && this.roadTool.isActive()) {
+        this.roadTool.cancelStage();
+        this.roadPreviewCallback?.(this.roadTool.state);
+      }
+    };
+
     window.addEventListener('resize', this.onResizeBound);
+    window.addEventListener('keydown', this.onKeyDownBound);
+    this.renderer.domElement.addEventListener('mousedown', this.onMouseDownBound);
   }
 
   private setupLights(): void {
@@ -99,6 +125,24 @@ export class SceneManager {
     this.scene.add(dirLight);
   }
 
+  private handleMouseDown(e: MouseEvent): void {
+    if (!this.roadTool.isActive()) return;
+    if (e.button === 2) {
+      this.roadTool.cancelStage();
+      this.roadPreviewCallback?.(this.roadTool.state);
+      return;
+    }
+    if (e.button === 0) {
+      this.tilePicker.update();
+      this.roadTool.handleClick(
+        this.tilePicker.state.valid,
+        this.tilePicker.hitPoint.x,
+        this.tilePicker.hitPoint.z,
+      );
+      this.roadPreviewCallback?.(this.roadTool.state);
+    }
+  }
+
   private handleResize(container: HTMLElement): void {
     const width = container.clientWidth;
     const height = Math.max(container.clientHeight, 1);
@@ -109,7 +153,41 @@ export class SceneManager {
 
   public applyWorldSnapshot(world: WorldData): void {
     this.terrainRenderer.rebuildFromWorld(world);
+    this.roadRenderer.setWorld(world);
     this.tilePicker.setWorld(world);
+    this.roadTool.setWorld(world);
+  }
+
+  public applyRoadGraphSnapshot(snapshot: RoadGraphSnapshot): void {
+    this.roadRenderer.setRoadGraphSnapshot(snapshot);
+    this.roadTool.setRoadGraphSnapshot(snapshot);
+  }
+
+  public setToolMode(mode: ActiveToolMode): void {
+    this.roadTool.setToolMode(mode);
+    this.roadPreviewCallback?.(this.roadTool.state);
+  }
+
+  public setDrawMode(mode: RoadDrawMode): void {
+    this.roadTool.setDrawMode(mode);
+    this.roadPreviewCallback?.(this.roadTool.state);
+  }
+
+  public setRoadType(type: RoadType): void {
+    this.roadTool.setRoadType(type);
+    this.roadPreviewCallback?.(this.roadTool.state);
+  }
+
+  public setRoadToolCallbacks(callbacks: {
+    onBuildRoadChain?: (points: Array<{ x: number; y: number }>, roadType: RoadType) => void;
+    onRemoveEdge?: (edgeId: number) => void;
+    onUpgradeEdge?: (edgeId: number, targetType: RoadType) => void;
+  }): void {
+    this.roadTool.setCallbacks(callbacks);
+  }
+
+  public setRoadPreviewCallback(cb: (state: RoadPreviewState) => void): void {
+    this.roadPreviewCallback = cb;
   }
 
   public setBrushSize(size: number): void {
@@ -137,6 +215,16 @@ export class SceneManager {
 
     this.cameraController.update(dt);
     this.tilePicker.update();
+
+    if (this.roadTool.isActive()) {
+      this.roadTool.updateCursor(
+        this.tilePicker.state.valid,
+        this.tilePicker.hitPoint.x,
+        this.tilePicker.hitPoint.z,
+      );
+      this.roadPreviewCallback?.(this.roadTool.state);
+    }
+
     this.renderer.render(this.scene, this.camera);
 
     this.frameCount += 1;
@@ -173,6 +261,10 @@ export class SceneManager {
       this.rafId = null;
     }
     window.removeEventListener('resize', this.onResizeBound);
+    window.removeEventListener('keydown', this.onKeyDownBound);
+    this.renderer.domElement.removeEventListener('mousedown', this.onMouseDownBound);
+    this.roadTool.dispose();
+    this.roadRenderer.dispose();
     this.tilePicker.dispose();
     this.cameraController.dispose();
     this.terrainRenderer.dispose();

@@ -26,7 +26,7 @@ export class TilePicker {
   private readonly raycaster = new THREE.Raycaster();
   private readonly groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   private readonly ndc = new THREE.Vector2();
-  private readonly hitPoint = new THREE.Vector3();
+  public readonly hitPoint = new THREE.Vector3();
   private readonly intersections: THREE.Intersection[] = [];
 
   private readonly highlightMesh: THREE.Mesh;
