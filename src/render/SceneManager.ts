@@ -1,0 +1,181 @@
+import * as THREE from 'three';
+import { MAP_SIZE, TILE_SIZE } from '../core/constants';
+import type { WorldData } from '../data/world';
+import { RTSCameraController } from './RTSCameraController';
+import { TerrainRenderer } from './TerrainRenderer';
+import { TilePicker } from './TilePicker';
+
+export interface RenderStats {
+  fps: number;
+  drawCalls: number;
+  tileValid: boolean;
+  tileX: number;
+  tileY: number;
+  tileBuildable: boolean;
+  brushSize: number;
+}
+
+export class SceneManager {
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly scene: THREE.Scene;
+  private readonly camera: THREE.PerspectiveCamera;
+  private readonly cameraController: RTSCameraController;
+  private readonly terrainRenderer: TerrainRenderer;
+  private readonly tilePicker: TilePicker;
+  private readonly onResizeBound: () => void;
+  private readonly onFrameBound: (now: number) => void;
+
+  private rafId: number | null = null;
+  private lastFrameTime = 0;
+  private lastSampleTime = 0;
+  private frameCount = 0;
+  private currentFps = 0;
+  private statsCallback: ((stats: RenderStats) => void) | null = null;
+  private readonly reusableStats: RenderStats = {
+    fps: 0,
+    drawCalls: 0,
+    tileValid: false,
+    tileX: -1,
+    tileY: -1,
+    tileBuildable: false,
+    brushSize: 1,
+  };
+
+  constructor(container: HTMLElement) {
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setSize(container.clientWidth, container.clientHeight);
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.0;
+    container.appendChild(this.renderer.domElement);
+
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0xcfe4f7);
+    this.scene.fog = new THREE.Fog(0xcfe4f7, 160, 360);
+
+    const aspect = container.clientWidth / Math.max(container.clientHeight, 1);
+    this.camera = new THREE.PerspectiveCamera(45, aspect, 0.5, 500);
+
+    this.setupLights();
+    this.terrainRenderer = new TerrainRenderer(this.scene);
+    this.cameraController = new RTSCameraController(this.camera, this.renderer.domElement);
+    this.tilePicker = new TilePicker(
+      this.camera,
+      this.renderer.domElement,
+      this.scene,
+      this.terrainRenderer.terrainGroup,
+    );
+
+    this.onResizeBound = () => this.handleResize(container);
+    this.onFrameBound = (now: number) => this.loop(now);
+    window.addEventListener('resize', this.onResizeBound);
+  }
+
+  private setupLights(): void {
+    const hemiLight = new THREE.HemisphereLight(0xd9eeff, 0x5d7052, 0.78);
+    hemiLight.position.set(0, 50, 0);
+    this.scene.add(hemiLight);
+
+    const dirLight = new THREE.DirectionalLight(0xfff5e4, 1.35);
+    dirLight.position.set(65, 95, 45);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.width = 2048;
+    dirLight.shadow.mapSize.height = 2048;
+
+    const halfExtent = (MAP_SIZE * TILE_SIZE) * 0.55;
+    dirLight.shadow.camera.near = 10;
+    dirLight.shadow.camera.far = 260;
+    dirLight.shadow.camera.left = -halfExtent;
+    dirLight.shadow.camera.right = halfExtent;
+    dirLight.shadow.camera.top = halfExtent;
+    dirLight.shadow.camera.bottom = -halfExtent;
+    dirLight.shadow.bias = -0.0005;
+
+    this.scene.add(dirLight);
+  }
+
+  private handleResize(container: HTMLElement): void {
+    const width = container.clientWidth;
+    const height = Math.max(container.clientHeight, 1);
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(width, height);
+  }
+
+  public applyWorldSnapshot(world: WorldData): void {
+    this.terrainRenderer.rebuildFromWorld(world);
+    this.tilePicker.setWorld(world);
+  }
+
+  public setBrushSize(size: number): void {
+    this.tilePicker.setBrushSize(size);
+  }
+
+  public setStatsCallback(cb: (stats: RenderStats) => void): void {
+    this.statsCallback = cb;
+  }
+
+  public start(): void {
+    if (this.rafId !== null) return;
+    const now = performance.now();
+    this.lastFrameTime = now;
+    this.lastSampleTime = now;
+    this.frameCount = 0;
+    this.rafId = requestAnimationFrame(this.onFrameBound);
+  }
+
+  private loop(now: number): void {
+    this.rafId = requestAnimationFrame(this.onFrameBound);
+
+    const dt = (now - this.lastFrameTime) * 0.001;
+    this.lastFrameTime = now;
+
+    this.cameraController.update(dt);
+    this.tilePicker.update();
+    this.renderer.render(this.scene, this.camera);
+
+    this.frameCount += 1;
+    const elapsed = now - this.lastSampleTime;
+    const pick = this.tilePicker.state;
+    const tileChanged =
+      pick.valid !== this.reusableStats.tileValid ||
+      pick.tileX !== this.reusableStats.tileX ||
+      pick.tileY !== this.reusableStats.tileY ||
+      pick.buildable !== this.reusableStats.tileBuildable ||
+      pick.brushSize !== this.reusableStats.brushSize;
+
+    if (elapsed >= 250) {
+      this.currentFps = Math.round((this.frameCount * 1000) / elapsed);
+      this.frameCount = 0;
+      this.lastSampleTime = now;
+    }
+
+    if (this.statsCallback && (elapsed >= 250 || tileChanged)) {
+      this.reusableStats.fps = this.currentFps;
+      this.reusableStats.drawCalls = this.renderer.info.render.calls;
+      this.reusableStats.tileValid = pick.valid;
+      this.reusableStats.tileX = pick.tileX;
+      this.reusableStats.tileY = pick.tileY;
+      this.reusableStats.tileBuildable = pick.buildable;
+      this.reusableStats.brushSize = pick.brushSize;
+      this.statsCallback(this.reusableStats);
+    }
+  }
+
+  public dispose(): void {
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    window.removeEventListener('resize', this.onResizeBound);
+    this.tilePicker.dispose();
+    this.cameraController.dispose();
+    this.terrainRenderer.dispose();
+    this.renderer.dispose();
+  }
+}
