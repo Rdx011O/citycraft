@@ -104,10 +104,11 @@ export function generateTerrain(world: WorldData, seed: number): void {
     for (let x = 0; x < width; x++) {
       const idx = y * width + x;
 
-      // Gentle rolling hills + subtle detail
-      const baseHills = hillNoise.fbm(x * 0.018, y * 0.018, 4, 2.0, 0.5);
-      const ridge = Math.abs(hillNoise.fbm(x * 0.011 + 31.7, y * 0.011 + 17.3, 3));
-      let h = 1.65 + baseHills * 3.8 + ridge * 2.1;
+      // Gentle rolling hills + valley/ridge contrast
+      const baseHills = hillNoise.fbm(x * 0.016, y * 0.016, 4, 2.0, 0.52);
+      const ridge = Math.abs(hillNoise.fbm(x * 0.01 + 31.7, y * 0.01 + 17.3, 3));
+      const detail = hillNoise.sample(x * 0.045, y * 0.045) * 0.35;
+      let h = 1.75 + baseHills * 4.1 + ridge * 2.4 + detail;
 
       // Carve meandering river channel
       const rx = (x - riverBaseX) * cosA - (y - height * 0.5) * sinA;

@@ -14,6 +14,7 @@ export class StatsOverlay {
   private readonly tileSpan: HTMLSpanElement;
   private readonly tickSpan: HTMLSpanElement;
   private readonly roadsSpan: HTMLSpanElement;
+  private readonly buildingsSpan: HTMLSpanElement;
   private readonly seedInput: HTMLInputElement;
   private readonly brushButtons: HTMLButtonElement[] = [];
   private readonly speedButtons = new Map<SimSpeed, HTMLButtonElement>();
@@ -56,6 +57,12 @@ export class StatsOverlay {
     this.roadsSpan = document.createElement('span');
     this.roadsSpan.textContent = '0N / 0E';
     roadsRow.appendChild(this.roadsSpan);
+
+    const bldRow = document.createElement('div');
+    bldRow.textContent = 'Buildings: ';
+    this.buildingsSpan = document.createElement('span');
+    this.buildingsSpan.textContent = '0';
+    bldRow.appendChild(this.buildingsSpan);
 
     // Speed controls: Pause, 1x, 2x, 3x
     const speedRow = document.createElement('div');
@@ -152,6 +159,7 @@ export class StatsOverlay {
     this.root.appendChild(tileRow);
     this.root.appendChild(tickRow);
     this.root.appendChild(roadsRow);
+    this.root.appendChild(bldRow);
     this.root.appendChild(speedRow);
     this.root.appendChild(brushRow);
     this.root.appendChild(seedRow);
@@ -184,12 +192,16 @@ export class StatsOverlay {
     this.roadsSpan.textContent = `${nodes}N / ${edges}E`;
   }
 
+  public setBuildingCount(count: number): void {
+    this.buildingsSpan.textContent = String(count);
+  }
+
   public setSeed(seed: number): void {
     this.seedInput.value = String(seed);
   }
 
   public update(stats: RenderStats): void {
-    this.fpsSpan.textContent = String(stats.fps);
+    this.fpsSpan.textContent = `${stats.fps} (${stats.frameMs.toFixed(1)} ms)`;
     this.drawsSpan.textContent = String(stats.drawCalls);
     if (!stats.tileValid) {
       this.tileSpan.textContent = '--';

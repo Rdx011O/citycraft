@@ -14,6 +14,13 @@ export const enum ZoneType {
   Industrial = 3,
 }
 
+export const enum UtilityType {
+  None = 0,
+  PowerPlant = 1,
+  WaterPump = 2,
+  SewageOutlet = 3,
+}
+
 export const enum TileFlag {
   None = 0,
   Buildable = 1 << 0,
@@ -29,12 +36,22 @@ export interface WorldData {
   terrainHeight: Float32Array;
   /** TileType per tile */
   tileType: Uint8Array;
-  /** ZoneType per tile */
+  /** Packed zone per tile: bits 0..1 = ZoneType, bit 2 = high density (0x04) */
   zone: Uint8Array;
-  /** Road flag (0 = no road, 1+ = road) per tile */
+  /** Road flag (0 = no road, 1 = road tile) per tile */
   road: Uint8Array;
+  /** Distance in tiles to nearest road (0 = road, 1..4 = zoneable, 255 = too far) */
+  roadDist: Uint8Array;
   /** Bitmask of TileFlag per tile (buildability, tree presence) */
   flags: Uint8Array;
+  /** Building slot index per tile (-1 = none) */
+  buildingId: Int16Array;
+  /** Utility building type on tile (UtilityType) */
+  utility: Uint8Array;
+  /** Power grid reachability (0 = unreached, 1 = powered network) */
+  powerGrid: Uint8Array;
+  /** Water/sewage grid reachability (0 = unreached, 1 = watered network) */
+  waterGrid: Uint8Array;
 }
 
 export function createWorldData(
@@ -44,6 +61,11 @@ export function createWorldData(
   waterLevel = 0,
 ): WorldData {
   const count = width * height;
+  const roadDist = new Uint8Array(count);
+  roadDist.fill(255);
+  const buildingId = new Int16Array(count);
+  buildingId.fill(-1);
+
   return {
     width,
     height,
@@ -53,7 +75,12 @@ export function createWorldData(
     tileType: new Uint8Array(count),
     zone: new Uint8Array(count),
     road: new Uint8Array(count),
+    roadDist,
     flags: new Uint8Array(count),
+    buildingId,
+    utility: new Uint8Array(count),
+    powerGrid: new Uint8Array(count),
+    waterGrid: new Uint8Array(count),
   };
 }
 
@@ -65,4 +92,17 @@ export function isTileBuildable(world: WorldData, x: number, y: number): boolean
   if (x < 0 || x >= world.width || y < 0 || y >= world.height) return false;
   const idx = y * world.width + x;
   return (world.flags[idx]! & TileFlag.Buildable) !== 0;
+}
+
+export function packZone(type: ZoneType, highDensity: boolean): number {
+  if (type === ZoneType.None) return 0;
+  return (type & 0x03) | (highDensity ? 0x04 : 0);
+}
+
+export function unpackZoneType(packed: number): ZoneType {
+  return (packed & 0x03) as ZoneType;
+}
+
+export function isZoneHighDensity(packed: number): boolean {
+  return (packed & 0x04) !== 0;
 }
